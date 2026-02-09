@@ -1,0 +1,273 @@
+/**
+ * Main Dashboard Screen
+ * Displays crypto prices, charts, and manages alerts
+ */
+
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  RefreshControl,
+  StatusBar,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { PriceCard } from '@/components/PriceCard';
+import { Chart } from '@/components/Chart';
+import { TimeframeSelector } from '@/components/TimeframeSelector';
+import { useCryptoPrice } from '@/hooks/useCryptoPrice';
+import { usePriceHistory } from '@/hooks/usePriceHistory';
+import { usePriceAlert } from '@/hooks/usePriceAlert';
+import { Timeframe } from '@/types/crypto';
+import { colors, spacing, fontSize } from '@/theme/colors';
+import { REFRESH_INTERVALS } from '@/utils/constants';
+
+export default function DashboardScreen() {
+  // State
+  const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1d');
+  const [selectedSymbol, setSelectedSymbol] = useState<'BTC' | 'ETH'>('BTC');
+
+  // Fetch current prices WITHOUT auto-refresh (to avoid rate limiting during development)
+  // Change undefined to REFRESH_INTERVALS['5m'] when ready for production
+  const { prices, loading, error, refresh } = useCryptoPrice(
+    ['BTC', 'ETH'],
+    undefined // Disabled auto-refresh - use pull-to-refresh instead
+  );
+
+  // Fetch historical data for selected symbol and timeframe
+  const {
+    data: chartData,
+    loading: chartLoading,
+    refresh: refreshChart,
+  } = usePriceHistory(selectedSymbol, selectedTimeframe);
+
+  // Initialize price alerts
+  const { checkPriceAlerts, permissionGranted } = usePriceAlert();
+
+  // Check alerts when prices update
+  useEffect(() => {
+    if (prices.length > 0) {
+      checkPriceAlerts(prices);
+    }
+  }, [prices, checkPriceAlerts]);
+
+  // Handle manual refresh
+  const handleRefresh = async () => {
+    await Promise.all([refresh(), refreshChart()]);
+  };
+
+  // Get price data for each symbol
+  const btcData = prices.find((p: any) => p.symbol === 'BTC');
+  const ethData = prices.find((p: any) => p.symbol === 'ETH');
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor={colors.background} />
+      
+      <ScrollView
+        style={styles.scrollView}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={handleRefresh}
+            tintColor={colors.primary}
+          />
+        }
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <Text style={styles.title}>Crypto Tracker</Text>
+          <Text style={styles.subtitle}>
+            Track BTC & ETH prices
+          </Text>
+          {permissionGranted ? (
+            <View style={styles.alertBadge}>
+              <Text style={styles.alertBadgeText}>🔔 Alerts Active</Text>
+            </View>
+          ) : (
+            <View style={[styles.alertBadge, { backgroundColor: colors.textMuted }]}>
+              <Text style={styles.alertBadgeText}>
+                ℹ️ Alerts not available in Expo Go
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* Error display */}
+        {error && (
+          <View style={styles.errorContainer}>
+            <Text style={styles.errorText}>
+              {error.includes('Rate limit') ? '🚫' : '⚠️'} {error}
+            </Text>
+            <Text style={styles.errorSubtext}>
+              {error.includes('Rate limit') 
+                ? 'Too many requests. Wait a minute and try again.'
+                : 'Pull to refresh'}
+            </Text>
+          </View>
+        )}
+
+        {/* Price Cards */}
+        {btcData && <PriceCard data={btcData} />}
+        {ethData && <PriceCard data={ethData} />}
+
+        {/* Chart Section */}
+        <View style={styles.chartSection}>
+          <Text style={styles.sectionTitle}>Price Chart</Text>
+          
+          {/* Symbol Selector */}
+          <View style={styles.symbolSelector}>
+            <View style={styles.symbolButtons}>
+              {(['BTC', 'ETH'] as const).map((symbol) => (
+                <View
+                  key={symbol}
+                  style={[
+                    styles.symbolButton,
+                    selectedSymbol === symbol && styles.symbolButtonActive,
+                  ]}
+                  onTouchEnd={() => setSelectedSymbol(symbol)}
+                >
+                  <Text
+                    style={[
+                      styles.symbolButtonText,
+                      selectedSymbol === symbol && styles.symbolButtonTextActive,
+                    ]}
+                  >
+                    {symbol}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* Timeframe Selector */}
+          <TimeframeSelector
+            selected={selectedTimeframe}
+            onSelect={setSelectedTimeframe}
+          />
+
+          {/* Chart */}
+          <Chart
+            data={chartData}
+            symbol={selectedSymbol}
+            loading={chartLoading}
+          />
+        </View>
+
+        {/* Footer info */}
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>
+            Data from FreeCryptoAPI
+          </Text>
+          <Text style={styles.footerText}>
+            Pull down to refresh prices
+          </Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  header: {
+    padding: spacing.lg,
+    paddingTop: spacing.xl,
+  },
+  title: {
+    fontSize: fontSize.xxl,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: spacing.xs,
+  },
+  subtitle: {
+    fontSize: fontSize.md,
+    color: colors.textSecondary,
+  },
+  alertBadge: {
+    alignSelf: 'flex-start',
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    backgroundColor: colors.success,
+    borderRadius: 12,
+  },
+  alertBadgeText: {
+    fontSize: fontSize.xs,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  errorContainer: {
+    margin: spacing.md,
+    padding: spacing.lg,
+    backgroundColor: colors.danger,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  errorText: {
+    fontSize: fontSize.md,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  errorSubtext: {
+    fontSize: fontSize.sm,
+    color: colors.text,
+    marginTop: spacing.xs,
+  },
+  chartSection: {
+    marginTop: spacing.lg,
+  },
+  sectionTitle: {
+    fontSize: fontSize.lg,
+    fontWeight: '600',
+    color: colors.text,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  symbolSelector: {
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  symbolButtons: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  symbolButton: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  symbolButtonActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  symbolButtonText: {
+    fontSize: fontSize.md,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  symbolButtonTextActive: {
+    color: colors.text,
+  },
+  footer: {
+    padding: spacing.lg,
+    paddingBottom: spacing.xl,
+    alignItems: 'center',
+  },
+  footerText: {
+    fontSize: fontSize.xs,
+    color: colors.textMuted,
+    marginVertical: 2,
+  },
+});
